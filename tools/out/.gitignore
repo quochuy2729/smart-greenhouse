@@ -1,0 +1,2 @@
+# File phát hành OTA do tools/release_fw.py sinh ra (tải lên CoreIOT, không commit)
+gh_hub-*.bin

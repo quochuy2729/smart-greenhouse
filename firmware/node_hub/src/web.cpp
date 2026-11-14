@@ -1,12 +1,20 @@
 // Web server cục bộ trên hub (T07): xem số đo và điều khiển quạt trong mạng LAN,
 // vẫn dùng được khi mất Internet. Truy cập http://<ip-hub>/ hoặc http://gh-hub.local/
+// FW-12: GET / và /api/state để mở (chỉ đọc). Mọi POST (lệnh điều khiển) cần HTTP Basic auth
+// với WEB_USER/WEB_PASS trong secrets.h; sai/thiếu -> 401. Trình duyệt tự hỏi mật khẩu một lần.
+// Không có form sửa temp_high/interval_ms: hai tham số đó lấy từ shared attribute (C1).
 #include <WiFi.h>
 #include <WebServer.h>
 #include <ESPmDNS.h>
 #include <ArduinoJson.h>
 #include "config.h"
+#include "secrets.h"
 #include "app.h"
 #include "modules.h"
+
+#if !defined(WEB_USER) || !defined(WEB_PASS)
+#error "Thêm WEB_USER và WEB_PASS vào include/secrets.h (xem secrets.example.h)"
+#endif
 
 static WebServer server(80);
 
@@ -44,7 +52,7 @@ small{color:#5b6b61}
 </main>
 <script>
 let S={};
-function cmd(u){fetch(u,{method:'POST'}).then(load)}
+function cmd(u){fetch(u,{method:'POST'}).then(r=>{if(r.status==401)alert('Sai tài khoản hoặc mật khẩu');load()})}
 function load(){fetch('/api/state').then(r=>r.json()).then(s=>{S=s;
  t.textContent=s.sensor_ok?s.temperature.toFixed(1)+' °C':'lỗi';
  h.textContent=s.sensor_ok?s.humidity.toFixed(0)+' %':'lỗi';
@@ -82,14 +90,25 @@ static void send_state() {
   server.send(200, "application/json", out);
 }
 
+// true nếu request kèm đúng Basic auth; nếu không thì đã trả 401 + WWW-Authenticate
+static bool require_auth() {
+  if (server.authenticate(WEB_USER, WEB_PASS)) return true;
+  Serial.printf("[WEB] từ chối %s từ %s: sai/thiếu Basic auth\n", server.uri().c_str(),
+                server.client().remoteIP().toString().c_str());
+  server.requestAuthentication(BASIC_AUTH, "gh-hub", "401 Unauthorized");
+  return false;
+}
+
 void web_begin() {
   server.on("/", HTTP_GET, [] { server.send_P(200, "text/html; charset=utf-8", PAGE); });
   server.on("/api/state", HTTP_GET, send_state);
   server.on("/api/fan", HTTP_POST, [] {
+    if (!require_auth()) return;
     fan_set(server.arg("on") == "1", "web");
     send_state();
   });
   server.on("/api/auto", HTTP_POST, [] {
+    if (!require_auth()) return;
     app.fan_auto = server.arg("on") == "1";
     settings_save();
     coreiot_publish_state();

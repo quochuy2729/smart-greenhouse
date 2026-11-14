@@ -6,7 +6,9 @@
 #include <stdint.h>
 
 #define GH_MAGIC   0x4748   // "GH"
-#define GH_VERSION 1
+// v2 (FW-11): GhData thêm interval_ms. Đổi version thì PHẢI nạp lại cả hub lẫn sensor,
+// vì gh_header_valid() bỏ mọi gói khác version.
+#define GH_VERSION 2
 
 enum GhMsgType : uint8_t {
   GH_MSG_HELLO     = 1,  // sensor -> broadcast: tìm hub trên từng kênh Wi-Fi
@@ -42,6 +44,7 @@ struct GhData {
   uint8_t  sensor_ok;     // 1 = DHT20 đọc thành công
   uint8_t  retries;       // số lần gửi lại của gói trước
   uint32_t uptime_s;
+  uint32_t interval_ms;   // chu kỳ đo sensor đang dùng; hub thấy lệch thì gửi lại CONFIG (v2)
 };
 
 struct GhConfig {
@@ -49,6 +52,11 @@ struct GhConfig {
   uint32_t interval_ms;
 };
 #pragma pack(pop)
+
+#ifdef __cplusplus
+// Hub chép gói vào RxItem.data[64]; ESP-NOW cho tối đa 250 byte
+static_assert(sizeof(GhData) <= 64, "GhData phải <= 64 byte");
+#endif
 
 static inline void gh_fill_header(GhHeader &h, GhMsgType type, uint8_t node_id) {
   h.magic = GH_MAGIC;

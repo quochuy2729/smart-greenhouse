@@ -16,12 +16,25 @@
 AppState app;
 static Preferences prefs;
 
+// Whitelist nguồn lệnh quạt (C1). Trả về con trỏ tới chuỗi literal (vùng nhớ tĩnh),
+// không bao giờ trả lại con trỏ của nơi gọi: source từ RPC trỏ vào JsonDocument
+// sẽ bị giải phóng khi callback MQTT kết thúc (V-01).
+const char *fan_source_normalize(const char *source) {
+  static const char *const ALLOWED[] = {"boot", "web", "coreiot", "rulechain", "assistant", "local-fallback"};
+  if (source) {
+    for (const char *s : ALLOWED)
+      if (!strcmp(source, s)) return s;
+  }
+  return "coreiot";
+}
+
 void fan_set(bool on, const char *source) {
+  const char *src = fan_source_normalize(source);
   if (app.fan_on == on) return;
   app.fan_on = on;
-  app.fan_source = source;
+  app.fan_source = src;
   digitalWrite(FAN_PIN, (on == (bool)FAN_ACTIVE_HIGH) ? HIGH : LOW);
-  Serial.printf("[FAN] %s (by %s)\n", on ? "ON" : "OFF", source);
+  Serial.printf("[FAN] %s (by %s)\n", on ? "ON" : "OFF", src);
   coreiot_publish_state();
 }
 
@@ -30,6 +43,14 @@ void interval_set(uint32_t ms) {
   app.interval_ms = ms;
   prefs.putUInt("interval", ms);
   espnow_send_config(ms);
+}
+
+// C2: timeout = max(SENSOR_TIMEOUT_MS, 3 * interval_ms + 2000). Lấy chu kỳ lớn hơn giữa
+// chu kỳ hub muốn và chu kỳ sensor báo đang dùng (FW-11), để khi vừa giảm chu kỳ mà
+// sensor chưa nhận CONFIG thì không báo offline giả.
+uint32_t sensor_timeout_ms() {
+  uint32_t iv = max(app.interval_ms, app.sensor_interval_ms);
+  return max((uint32_t)SENSOR_TIMEOUT_MS, 3 * iv + 2000);
 }
 
 static void wifi_connect() {
@@ -54,9 +75,12 @@ static void wifi_connect() {
 
 // Điều khiển dự phòng: chỉ chạy khi mất kết nối CoreIOT. Khi online, RuleChain
 // trên CoreIOT quyết định (T12) và gửi RPC setFan xuống.
+// Cùng quy tắc với RuleChain (C1): AI = hot chỉ được BẬT quạt khi ai_conf >= 0.8,
+// còn TẮT quạt chỉ dựa vào nhiệt độ (có trễ FAN_HYSTERESIS).
 static void local_fallback_control() {
   if (app.mqtt_connected || !app.fan_auto || !app.sensor_online || !app.sensor_ok) return;
-  if (app.temperature > app.temp_high || app.ai_class == MODEL_CLASS_HOT) {
+  bool ai_hot = app.ai_class == MODEL_CLASS_HOT && app.ai_conf >= AI_CONF_MIN;
+  if (app.temperature > app.temp_high || ai_hot) {
     fan_set(true, "local-fallback");
   } else if (app.temperature < app.temp_high - FAN_HYSTERESIS) {
     fan_set(false, "local-fallback");
@@ -87,19 +111,34 @@ void setup() {
 }
 
 void loop() {
+  static uint32_t last_offline_hb_ms = 0;   // lần gửi heartbeat offline gần nhất (C2)
+
+  // espnow_poll() mỗi lần chỉ trả về MỘT gói DATA, nên mọi gói đều qua TinyML (C3)
   if (espnow_poll()) {
-    tinyml_add_sample(app.temperature, app.humidity, app.light);
+    tinyml_add_sample(app.temperature, app.humidity, app.light, app.last_rx_ms);
     tinyml_run();
     local_fallback_control();
     coreiot_publish_telemetry();
     display_update();
   }
 
-  if (app.sensor_online && millis() - app.last_rx_ms > SENSOR_TIMEOUT_MS) {
+  uint32_t now = millis();
+  uint32_t timeout = sensor_timeout_ms();
+  if (app.sensor_online && now - app.last_rx_ms > timeout) {
     app.sensor_online = false;
-    Serial.println("[LINK] node cảm biến offline");
+    // C2: khi offline, kết quả AI không còn ý nghĩa -> unknown / -1
+    app.ai_class = -1;
+    app.ai_label = "unknown";
+    app.ai_conf = 0;
+    Serial.printf("[LINK] node cảm biến offline (không có gói trong %lu s)\n", (unsigned long)(timeout / 1000));
+    last_offline_hb_ms = now;
     coreiot_publish_telemetry();
     display_update();
+  } else if (!app.sensor_online && now > timeout && now - last_offline_hb_ms >= OFFLINE_HEARTBEAT_MS) {
+    // C2: heartbeat mỗi 30 s với sensor_online=false, không có temperature/humidity.
+    // Điều kiện now > timeout: sau khi boot phải chờ hết một khoảng timeout mới coi là offline.
+    last_offline_hb_ms = now;
+    coreiot_publish_telemetry();
   }
 
   coreiot_loop();

@@ -5,7 +5,9 @@
 
 // espnow_link.cpp – nhận dữ liệu từ node cảm biến (T06)
 void espnow_begin();
-bool espnow_poll();                 // true nếu có gói DATA mới
+// true nếu vừa xử lý xong MỘT gói DATA mới. Hàm trả về ngay sau mỗi gói DATA để loop()
+// chạy TinyML/telemetry cho từng gói (C3); các gói còn lại trong hàng đợi lấy ở lần gọi sau.
+bool espnow_poll();
 void espnow_send_config(uint32_t interval_ms);
 
 // coreiot.cpp – MQTT tới CoreIOT (T11, T12, T13)
@@ -23,7 +25,8 @@ void ota_loop();
 void ota_report_boot();
 
 // tinyml.cpp – suy luận trên thiết bị (T04)
-void tinyml_add_sample(float t, float h, uint16_t light);
+// now_ms = millis() lúc hub nhận gói (app.last_rx_ms), dùng tính d_temp/d_hum theo phút (C3)
+void tinyml_add_sample(float t, float h, uint16_t light, uint32_t now_ms);
 void tinyml_run();
 const char *tinyml_model_version();
 

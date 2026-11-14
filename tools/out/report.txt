@@ -1,19 +1,68 @@
-model synthetic-v0, hidden (12, 8), 212 params (848 B)
-train 2700 / test 900 mẫu, 24 phiên
-test accuracy 1.0000
+!!! SYNTHETIC – KHÔNG DÙNG CHO BÁO CÁO !!!
+Dữ liệu có 24/24 file synth_*.csv
 
+model synthetic-v2-SYNTHETIC, hidden (12, 8), 212 tham số (848 B), feature set 2
+đặc trưng: temperature, humidity, light, d_temp, d_hum (d_* theo phút, WINDOW=6, GAP_RESET_S=120)
+
+Dữ liệu:
+  lớp       phiên     mẫu
+  normal        6     900
+  hot           6     900
+  dry           6     900
+  humid         6     900
+  tổng         24    3600
+
+Đánh giá: cross-validation 6 fold theo phiên (mỗi fold giữ ra ≥ 1 phiên của mỗi lớp, seed 0)
+  fold    train   test   acc MLP  acc luật  phiên test
+  0        3000    600    1.0000    0.7500  synth_dry_3.csv, synth_hot_4.csv, synth_humid_5.csv, synth_normal_3.csv
+  1        3000    600    1.0000    0.9967  synth_dry_2.csv, synth_hot_5.csv, synth_humid_4.csv, synth_normal_2.csv
+  2        3000    600    1.0000    1.0000  synth_dry_0.csv, synth_hot_1.csv, synth_humid_2.csv, synth_normal_5.csv
+  3        3000    600    1.0000    1.0000  synth_dry_5.csv, synth_hot_2.csv, synth_humid_1.csv, synth_normal_4.csv
+  4        3000    600    1.0000    0.9000  synth_dry_4.csv, synth_hot_0.csv, synth_humid_3.csv, synth_normal_0.csv
+  5        3000    600    0.9983    1.0000  synth_dry_1.csv, synth_hot_3.csv, synth_humid_0.csv, synth_normal_1.csv
+
+accuracy MLP (mean ± std qua 6 fold): 0.9997 ± 0.0007
+accuracy MLP gộp out-of-fold: 0.9997
+
+So sánh với baseline luật ngưỡng (T > 32 -> hot, H > 80 -> humid, H < 40 -> dry, còn lại normal):
+  phương pháp                   acc mean ± std   acc OOF  macro-F1
+  MLP (TinyML)                 0.9997 ± 0.0007    0.9997    0.9997
+  luật ngưỡng                  0.9411 ± 0.1017    0.9411    0.9403
+
+Classification report MLP (out-of-fold):
               precision    recall  f1-score   support
 
-      normal       1.00      1.00      1.00       300
-         hot       1.00      1.00      1.00       300
-         dry       1.00      1.00      1.00       150
-       humid       1.00      1.00      1.00       150
+      normal      0.999     1.000     0.999       900
+         hot      1.000     0.999     0.999       900
+         dry      1.000     1.000     1.000       900
+       humid      1.000     1.000     1.000       900
 
-    accuracy                           1.00       900
-   macro avg       1.00      1.00      1.00       900
-weighted avg       1.00      1.00      1.00       900
+    accuracy                          1.000      3600
+   macro avg      1.000     1.000     1.000      3600
+weighted avg      1.000     1.000     1.000      3600
 
-[[300   0   0   0]
- [  0 300   0   0]
- [  0   0 150   0]
- [  0   0   0 150]]
+Confusion matrix MLP out-of-fold (hàng = thật, cột = dự đoán, thứ tự normal, hot, dry, humid):
+[[900   0   0   0]
+ [  1 899   0   0]
+ [  0   0 900   0]
+ [  0   0   0 900]]
+
+Classification report luật ngưỡng:
+              precision    recall  f1-score   support
+
+      normal      1.000     1.000     1.000       900
+         hot      0.809     1.000     0.895       900
+         dry      1.000     0.764     0.866       900
+       humid      1.000     1.000     1.000       900
+
+    accuracy                          0.941      3600
+   macro avg      0.952     0.941     0.940      3600
+weighted avg      0.952     0.941     0.940      3600
+
+Confusion matrix luật ngưỡng:
+[[900   0   0   0]
+ [  0 900   0   0]
+ [  0 212 688   0]
+ [  0   0   0 900]]
+
+Model export: train lại trên toàn bộ 3600 mẫu; accuracy trên chính tập train 1.0000 (chỉ để tham khảo, không phải accuracy kiểm tra).

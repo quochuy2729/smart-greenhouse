@@ -1,7 +1,12 @@
 """Sinh dữ liệu GIẢ LẬP để chạy thử toàn bộ pipeline trước khi có phần cứng.
 
-CHỈ dùng để kiểm tra code. Báo cáo phải dùng dữ liệu thật thu bằng collect.py,
-xóa các file synth_*.csv trước khi train bản cuối.
+CHỈ dùng để kiểm tra code. Báo cáo phải dùng dữ liệu thật thu bằng collect.py.
+train.py từ chối chạy khi thấy synth_*.csv, trừ khi có --allow-synth (khi đó version bị gắn
+hậu tố -SYNTHETIC và report/ảnh có dòng cảnh báo). Trước khi train bản cuối, chuyển các file
+synth_*.csv ra khỏi data/raw/.
+
+Cột time tăng 5 s mỗi mẫu (chu kỳ đo mặc định); đặc trưng xu hướng được tính theo phút
+từ cột này (common.session_features), nên không phụ thuộc chu kỳ.
 """
 import csv
 import os

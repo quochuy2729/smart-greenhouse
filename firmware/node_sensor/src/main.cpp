@@ -193,6 +193,7 @@ void loop() {
   pkt.light = analogRead(LIGHT_PIN);
   pkt.retries = last_retries;
   pkt.uptime_s = millis() / 1000;
+  pkt.interval_ms = interval_ms;      // hub so với chu kỳ nó muốn, lệch thì gửi lại CONFIG (FW-11)
 
   uint8_t attempt = 0;
   bool ok = false;
