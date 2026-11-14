@@ -12,3 +12,4 @@ __pycache__/
 tools/data/raw/synth_*.csv
 # Giao việc agy
 .agy/
+.review/
