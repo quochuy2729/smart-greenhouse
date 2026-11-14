@@ -1,0 +1,14 @@
+# PlatformIO
+.pio/
+.vscode/
+# Bí mật – dùng *.example
+firmware/node_hub/include/secrets.h
+bot/.env
+.env
+# Python
+tools/.venv/
+__pycache__/
+# Dữ liệu giả lập không đưa vào repo
+tools/data/raw/synth_*.csv
+# Giao việc agy
+.agy/
