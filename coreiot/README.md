@@ -483,10 +483,16 @@ gửi `fw_state`.
 | `blocked version` | CoreIOT gán lại đúng version đã lỗi (`failed_ver`): hub báo một lần mỗi lần khởi động, không tải lại |
 | `rolled back` | bản mới không kết nối được MQTT trong 120 s, hub quay về bản cũ; bản cũ báo lỗi này sau khi kết nối |
 
-**Chống lặp (`failed_ver`).** Mỗi lần `FAILED`, hub lưu version lỗi vào NVS (namespace `ghota`, key
-`failed_ver`) và **không tự tải lại** version đó, kể cả sau khi kết nối lại hay khởi động lại. Gán một
-version **khác** trên CoreIOT thì chặn được xóa. Nhờ vậy lỗi "quên tăng `FW_VERSION`" chỉ gây một lần
-`FAILED version mismatch after update` thay vì tải và khởi động lại mãi.
+**Thử lại khi lỗi mạng tạm thời.** Lỗi do mạng (`http` mã âm hoặc 5xx, `incomplete download` vì đứt kết
+nối giữa chừng) được hub tự thử lại tối đa **3 lần, cách nhau 30 s** (`OTA_MAX_RETRIES`,
+`OTA_RETRY_DELAY_MS` trong `config.h`). Mỗi lần thất bại vẫn báo `FAILED` kèm `fw_error` để thấy trên
+dashboard. Wi-Fi chập chờn lúc demo vì vậy không làm mất bản OTA.
+
+**Chống lặp (`failed_ver`).** Lỗi chắc chắn (sai checksum, sai thuật toán, `http 4xx`, không đủ chỗ ghi
+flash, sai version sau cập nhật, rollback) hoặc lỗi mạng đã hết 3 lượt thử thì hub lưu version đó vào NVS
+(namespace `ghota`, key `failed_ver`) và **không tự tải lại** nữa, kể cả sau khi kết nối lại hay khởi
+động lại. Gán một version **khác** trên CoreIOT thì chặn được xóa. Nhờ vậy lỗi "quên tăng `FW_VERSION`"
+chỉ gây một lần `FAILED version mismatch after update` thay vì tải và khởi động lại mãi.
 
 **Rollback.** Bản mới khởi động ở trạng thái *chờ xác nhận* (`ESP_OTA_IMG_PENDING_VERIFY`). Hub chỉ
 đánh dấu bản mới hợp lệ sau khi MQTT kết nối và ổn định 30 s. Nếu sau 120 s vẫn không kết nối được MQTT
@@ -510,6 +516,7 @@ Giới hạn đã biết của rollback:
 | Sai thuật toán | tạo gói OTA chọn MD5 | `FAILED` `unsupported checksum algorithm` ngay, không tải, không bao giờ tới `VERIFIED`, máy vẫn chạy bản cũ |
 | Gán lại bản đã lỗi | sau kịch bản sai checksum, khởi động lại hub (vẫn gán `1.0.2`) | `FAILED` `blocked version`, không tải lại |
 | Gỡ chặn | gán một version khác (bản đúng) | OTA chạy bình thường tới `UPDATED` |
+| Mất mạng khi tải | gán bản mới, rút dây WAN của router ngay khi thấy `DOWNLOADING`, cắm lại sau ~20 s | `FAILED` `incomplete download` (hoặc `http -1`), log `[OTA] lỗi tạm thời ... thử lại lần 1/3`, 30 s sau tự tải lại tới `UPDATED` |
 
 Quay kèm log Serial (`[OTA] ...`) và biểu đồ/bảng `fw_state`, `fw_error`, `current_fw_version` trên
 dashboard; đó là bằng chứng "OTA an toàn khi lỗi" cho T14.
