@@ -59,8 +59,8 @@ các gói còn lại không bao giờ có hai key này (RuleChain dựa vào đ�
 
 | Gói | Khi nào gửi | Key |
 |---|---|---|
-| **Số đo** (sensor online) | mỗi gói DATA từ node cảm biến (tối đa 1 gói / 2 s) | `temperature`, `humidity`, `light`, `sensor_ok`, `sensor_online`, `ai_state`, `ai_class`, `ai_conf`, `ai_infer_us`, `fan`, `fan_auto`, `temp_high`, `seq`, `sensor_uptime_s`, `espnow_rx`, `espnow_lost`, `espnow_loss_pct`, `espnow_rssi`, `espnow_retries`, `wifi_rssi`, `heap` |
-| **Số đo – heartbeat** (sensor offline) | **mỗi 30 s** khi không có gói DATA | `sensor_online` (=`false`), `ai_state` (=`"unknown"`), `ai_class` (=`-1`), `ai_conf` (=`0`), `fan`, `fan_auto`, `temp_high`, `espnow_rx`, `espnow_lost`, `espnow_loss_pct`, `espnow_rssi`, `espnow_retries`, `wifi_rssi`, `heap`. **Không có** `temperature`, `humidity`, `light`, `sensor_ok`, `ai_infer_us` (số đo cũ không được gửi lại); `seq`, `sensor_uptime_s` nếu có thì là giá trị của gói DATA cuối cùng |
+| **Số đo** (sensor online) | mỗi gói DATA từ node cảm biến (tối đa 1 gói / 2 s) | `temperature`, `humidity`, `motion`, `sensor_ok`, `sensor_online`, `ai_state`, `ai_class`, `ai_conf`, `ai_infer_us`, `fan`, `fan_auto`, `temp_high`, `seq`, `sensor_uptime_s`, `espnow_rx`, `espnow_lost`, `espnow_loss_pct`, `espnow_rssi`, `espnow_retries`, `wifi_rssi`, `heap` |
+| **Số đo – heartbeat** (sensor offline) | **mỗi 30 s** khi không có gói DATA | `sensor_online` (=`false`), `ai_state` (=`"unknown"`), `ai_class` (=`-1`), `ai_conf` (=`0`), `fan`, `fan_auto`, `temp_high`, `espnow_rx`, `espnow_lost`, `espnow_loss_pct`, `espnow_rssi`, `espnow_retries`, `wifi_rssi`, `heap`. **Không có** `temperature`, `humidity`, `motion`, `sensor_ok`, `ai_infer_us` (số đo cũ không được gửi lại); `seq`, `sensor_uptime_s` nếu có thì là giá trị của gói DATA cuối cùng |
 | **Trạng thái** | khi quạt, Auto hoặc cấu hình đổi, và mỗi lần MQTT kết nối | `fan`, `fan_source`, `fan_auto`, `temp_high`, `interval_ms` |
 | **Firmware** | `current_fw_*` khi khởi động/kết nối; `fw_state`, `fw_error` trong lúc OTA | `current_fw_title`, `current_fw_version`, `fw_state`, `fw_error` |
 
@@ -262,6 +262,14 @@ University Extension, Fact Sheet AEX-800). Vì vậy khi `vpd_kpa < 0.45` RuleCh
 Đây là ngưỡng tham khảo, chỉnh theo cây trồng.
 
 ### 3.5 Switch điều khiển quạt, có chống dao động (T12)
+
+> **Cấu hình đang chạy cho demo (2026-12-17)** – khác bản đầy đủ mô tả bên dưới:
+> - `S1 zone`: làm tròn 0.1 °C, `T >= temp_high` → `high` (bật), `T < temp_high` → `normal` (tắt). Không dùng `vent`/`hold`, không dùng AI.
+> - `F6 needFanOn`: `return msg.fan_auto === true && msg.fan === false;` (1 mẫu, không debounce).
+> - `F7 alarmHigh`: `return true;` (alarm ngay mẫu đầu tiên).
+> - Hub (`local_fallback_control`) dùng cùng quy tắc, `FAN_HYSTERESIS = 0`.
+>
+> Muốn về bản đầy đủ: dán lại script S1, F6, F7 ở dưới vào rule chain `Greenhouse Logic`.
 
 ```js
 // S1 zone – trả về đúng một nhánh: high | vent | normal | hold
@@ -511,7 +519,7 @@ Giới hạn đã biết của rollback:
 
 | Kịch bản | Cách làm | Kết quả mong đợi |
 |---|---|---|
-| Sai checksum | tạo gói OTA `gh_hub 1.0.2`, tắt tự tính checksum, dán SHA-256 của bản 1.0.2 nhưng sửa ký tự cuối | `DOWNLOADING → DOWNLOADED → FAILED` `checksum mismatch`; `current_fw_version` vẫn là bản cũ, máy chạy bình thường; kết nối lại không tải lại (`failed_ver=1.0.2`) |
+| Sai checksum | CoreIOT tự từ chối gói có checksum sai (`Wrong otaPackage file!`), nên phải làm sai ở phía hub: tắt hub, gán gói `gh_hub 1.0.2` đúng, sửa ký tự cuối của shared attribute `fw_checksum`, rồi bật hub | `DOWNLOADING → DOWNLOADED → FAILED` `checksum mismatch`; `current_fw_version` vẫn là bản cũ, máy chạy bình thường; kết nối lại không tải lại (`failed_ver=1.0.2`) |
 | Sai version | build với `FW_VERSION "1.0.1"` nhưng tạo gói OTA nhãn `1.0.3` | sau khởi động lại: `FAILED` `version mismatch after update`, không lặp |
 | Sai thuật toán | tạo gói OTA chọn MD5 | `FAILED` `unsupported checksum algorithm` ngay, không tải, không bao giờ tới `VERIFIED`, máy vẫn chạy bản cũ |
 | Gán lại bản đã lỗi | sau kịch bản sai checksum, khởi động lại hub (vẫn gán `1.0.2`) | `FAILED` `blocked version`, không tải lại |

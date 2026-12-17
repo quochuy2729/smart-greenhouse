@@ -26,14 +26,14 @@ firmware/
   node_hub/        firmware hub: coreiot.cpp, espnow_link.cpp, tinyml.cpp, web.cpp, ota.cpp, display.cpp
   shared/          gh_proto (gói tin ESP-NOW dùng chung), thư viện DHT20, LCD
 tools/             thu thập dữ liệu, train, kiểm tra export model TinyML, đóng gói firmware OTA
-coreiot/           hướng dẫn cấu hình device, dashboard, RuleChain, OTA (+ file JSON export)
-bot/               trợ lý ảo Telegram (LLM) + đẩy cảnh báo
+coreiot/           hướng dẫn cấu hình device, dashboard, RuleChain, OTA
+bot/               trợ lý ảo Telegram (LLM), bản thử, chưa kiểm thử
 docs/              kế hoạch, ảnh, sơ đồ
 ```
 
 ## Yêu cầu
 
-- 2 board YoloUNO (ESP32-S3), cảm biến DHT20, module cảm biến ánh sáng, relay/quạt 5 V, LCD 16x2 I2C (tùy chọn)
+- 2 board YoloUNO (ESP32-S3), cảm biến DHT20, cảm biến chuyển động PIR, relay/quạt 5 V, LCD 16x2 I2C (tùy chọn)
 - VS Code + PlatformIO, platform **`platformio/espressif32@8.0.0`** (Arduino core **3.3.12**). Code dùng
   `esp_now_recv_info_t`/`esp_now_send_info_t` nên cần Arduino core ≥ 3.3; bản platform khác có thể không build.
 - Python 3.10+ (đã chạy thử với 3.13; version thư viện ghim trong `tools/requirements.txt`, `bot/requirements.txt`)
@@ -42,17 +42,17 @@ docs/              kế hoạch, ảnh, sơ đồ
 ### Nối dây (YoloUNO)
 
 Giá trị lấy từ `firmware/node_hub/include/config.h` và `firmware/node_sensor/include/config.h`.
-**Cần xác nhận trên mạch thật** (đặc biệt `FAN_PIN` và `LIGHT_PIN` theo module bạn dùng) trước khi nạp.
+**Cần xác nhận trên mạch thật** (đặc biệt `FAN_PIN` theo module bạn dùng) trước khi nạp.
 
 | Tín hiệu | Board | Chân / địa chỉ | Ghi chú |
 |---|---|---|---|
+| PIR | node cảm biến | GPIO 6 / 7 (`PIR_PIN`, cổng trắng D4-D3) | đọc cả hai chân |
 | I2C SDA | cả hai | GPIO 11 | DHT20 (node cảm biến), LCD (hub) |
 | I2C SCL | cả hai | GPIO 12 | |
 | LED | cả hai | GPIO 48 | nháy khi gửi/nhận gói |
 | NeoPixel | hub | GPIO 45 | màu theo trạng thái AI |
 | LCD 16x2 I2C | hub | địa chỉ 0x21 (`LCD_ADDR 33`) | tùy chọn |
 | Quạt / relay | hub | GPIO 6 (`FAN_PIN`, `FAN_ACTIVE_HIGH 1`) | cần xác nhận trên mạch |
-| Cảm biến ánh sáng | node cảm biến | GPIO 1 (`LIGHT_PIN`, ADC1) | cần xác nhận trên mạch |
 
 ## Cài đặt và chạy
 
@@ -73,7 +73,6 @@ Log mong đợi: `[WIFI] IP=... ch=N`, `[ESPNOW] ready on channel N`, `[MQTT] co
 
 ### 3. Firmware node cảm biến
 ```bash
-# kiểm tra LIGHT_PIN trong firmware/node_sensor/include/config.h
 pio run -d firmware/node_sensor -t upload
 ```
 Bật hub trước. Node cảm biến tự dò kênh: log `[SCAN] hub XX:XX:... ch=N`, sau đó `[DATA] seq=... -> ACK`.
@@ -98,16 +97,25 @@ python verify_export.py                              # firmware mô phỏng ph�
 - Đặc trưng xu hướng `d_temp`, `d_hum` tính **theo phút** (chia cho khoảng thời gian thật), nên đổi chu kỳ
   đo 1–60 s không làm lệch model; chuỗi lịch sử reset khi mất dữ liệu quá 120 s.
 
-Rồi build và nạp lại hub (hoặc phát hành qua OTA). Chạy thử khi chưa có phần cứng:
-`python synth_data.py` rồi `python train.py --allow-synth` (dữ liệu giả lập; version bị gắn `-SYNTHETIC`,
-report và ảnh có dòng cảnh báo, **không dùng cho báo cáo**). Không có `--allow-synth` thì `train.py` từ chối
-chạy khi thấy file `synth_*.csv`, nên trước khi train bản thật phải chuyển chúng ra khỏi `tools/data/raw/`.
+Rồi build và nạp lại hub (hoặc phát hành qua OTA).
+
+**Model đang nhúng được train bằng dữ liệu giả lập** (`synthetic-v3-SYNTHETIC`, 24 phiên, 3600 mẫu do
+`synth_data.py` sinh); accuracy trong `tools/out/report.txt` không phải độ chính xác ngoài thực tế. Tạo lại model này:
+```bash
+python synth_data.py                                 # ghi tools/data/raw/synth_*.csv
+python train.py --allow-synth --data "data/raw/synth_*.csv" --version synthetic-v3
+python verify_export.py --data "data/raw/synth_*.csv"
+```
+Không có `--allow-synth` thì `train.py` từ chối chạy khi thấy file `synth_*.csv`, nên trước khi train bản thật
+phải chuyển chúng ra khỏi `tools/data/raw/`.
 
 ### 5. Dashboard, RuleChain, cảnh báo, OTA
 Theo [`coreiot/README.md`](coreiot/README.md) mục 2–4. Phát hành firmware OTA bằng
 `tools/.venv/Scripts/python tools/release_fw.py` (tạo `tools/out/gh_hub-<FW_VERSION>.bin` và in SHA-256).
 
-### 6. Trợ lý ảo Telegram
+### 6. Trợ lý ảo Telegram (bản thử, chưa kiểm thử)
+> Code trong `bot/` chưa chạy với hệ thống thật, không nằm trong phần nhận điểm (N01: không).
+
 ```bash
 cd bot
 pip install -r requirements.txt

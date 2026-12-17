@@ -1,9 +1,9 @@
 """Định nghĩa dùng chung cho các công cụ TinyML (T05).
 
 Thứ tự lớp, thứ tự đặc trưng và cách tính đặc trưng PHẢI khớp với firmware
-(firmware/node_hub/src/tinyml.cpp). Đặc trưng phiên bản 2 (hợp đồng C3):
+(firmware/node_hub/src/tinyml.cpp). Đặc trưng phiên bản 3:
 
-  temperature, humidity, light   số đo của mẫu hiện tại
+  temperature, humidity          số đo của mẫu hiện tại
   d_temp, d_hum                  xu hướng theo THỜI GIAN, đơn vị "mỗi phút":
                                    d_x = (x - x_ref) * 60 / dt_s
       x_ref  mẫu cách WINDOW mẫu về trước trong cùng chuỗi, hoặc mẫu đầu chuỗi nếu chưa đủ WINDOW mẫu
@@ -21,10 +21,10 @@ import os
 import numpy as np
 
 CLASSES = ["normal", "hot", "dry", "humid"]
-FEATURES = ["temperature", "humidity", "light", "d_temp", "d_hum"]
+FEATURES = ["temperature", "humidity", "d_temp", "d_hum"]
 WINDOW = 6           # số mẫu để tính xu hướng, khớp MODEL_WINDOW trong firmware
 GAP_RESET_S = 120    # khoảng hở (giây) làm reset chuỗi lịch sử, khớp MODEL_GAP_RESET_S
-FEATURE_SET = 2      # phiên bản cách tính đặc trưng, khớp MODEL_FEATURE_SET
+FEATURE_SET = 3      # phiên bản cách tính đặc trưng, khớp MODEL_FEATURE_SET
 
 # Siêu tham số MLP dùng chung cho train.py và verify_export.py
 HIDDEN_DEFAULT = (12, 8)
@@ -49,23 +49,24 @@ def is_synthetic(path):
 
 
 def load_session(path):
-    """Đọc 1 file phiên thu thập: time,temperature,humidity,light,label.
+    """Đọc 1 file phiên thu thập: time,temperature,humidity,label.
 
     Bỏ qua các dòng comment bắt đầu bằng '#' (collect.py ghi port, thời điểm, ghi chú ở đầu file).
-    Trả về list (time_s, temperature, humidity, light, label).
+    Trả về list (time_s, temperature, humidity, label).
+    Cột thừa (ví dụ light trong file cũ) bị bỏ qua.
     """
     rows = []
     with open(path, newline="", encoding="utf-8") as f:
         lines = (ln for ln in f if ln.strip() and not ln.lstrip().startswith("#"))
         for r in csv.DictReader(lines):
-            rows.append((float(r["time"]), float(r["temperature"]), float(r["humidity"]), float(r["light"]),
+            rows.append((float(r["time"]), float(r["temperature"]), float(r["humidity"]),
                          r["label"].strip()))
     return rows
 
 
 def session_label(rows, path=""):
     """Nhãn của một phiên (mỗi file chỉ được có một nhãn)."""
-    labels = {r[4] for r in rows}
+    labels = {r[3] for r in rows}
     if len(labels) != 1:
         raise SystemExit(f"{path}: một phiên phải có đúng 1 nhãn, đang có {sorted(labels)}")
     label = labels.pop()
@@ -75,10 +76,10 @@ def session_label(rows, path=""):
 
 
 def session_features(rows):
-    """Đặc trưng phiên bản 2 (C3), giống hệt firmware: delta theo phút, reset chuỗi khi có khoảng hở."""
+    """Đặc trưng phiên bản 3, giống hệt firmware: delta theo phút, reset chuỗi khi có khoảng hở."""
     X, y = [], []
     chain_start = 0
-    for i, (ts, t, h, l, label) in enumerate(rows):
+    for i, (ts, t, h, label) in enumerate(rows):
         if i > 0:
             gap = ts - rows[i - 1][0]
             if gap > GAP_RESET_S or gap < 0:   # khoảng hở lớn (hoặc đồng hồ lùi): bắt đầu chuỗi mới
@@ -90,7 +91,7 @@ def session_features(rows):
             if dt_s >= 1:
                 d_t = (t - rows[ref][1]) * 60.0 / dt_s
                 d_h = (h - rows[ref][2]) * 60.0 / dt_s
-        X.append([t, h, l, d_t, d_h])
+        X.append([t, h, d_t, d_h])
         y.append(CLASSES.index(label))
     return X, y
 

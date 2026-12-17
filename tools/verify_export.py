@@ -4,17 +4,17 @@
   python verify_export.py --header /tmp/model_data.h --data "/tmp/raw/*.csv"
 
 Các bước:
-  1. Đọc header (parse mảng C và #define), kiểm tra hợp đồng: MODEL_FEATURE_SET 2, MODEL_WINDOW,
+  1. Đọc header (parse mảng C và #define), kiểm tra định dạng: MODEL_FEATURE_SET 3, MODEL_WINDOW,
      MODEL_GAP_RESET_S, thứ tự lớp, số đặc trưng/lớp.
   2. Mô phỏng ĐÚNG logic firmware tinyml.cpp bằng float32:
-       - đặc trưng phiên bản 2 (ring buffer lưu cả thời điểm nhận millis(), delta theo phút,
+       - đặc trưng phiên bản 3 (ring buffer lưu cả thời điểm nhận millis(), delta theo phút,
          reset chuỗi khi khoảng hở > MODEL_GAP_RESET_S),
        - chuẩn hóa (x - MODEL_MEAN) / MODEL_SCALE, Dense W[o*n_in+i], ReLU lớp ẩn, softmax.
   3. Train lại đúng như train.py (toàn bộ dữ liệu, cùng siêu tham số và seed; số nơ-ron ẩn lấy từ header),
      so predict_proba của sklearn với firmware mô phỏng.
   4. In số mẫu argmax khác nhau, sai lệch xác suất lớn nhất, sai lệch đặc trưng lớn nhất.
 
-Exit 0 khi khớp hoàn toàn; exit 1 nếu header sai hợp đồng, đặc trưng lệch quá FEAT_TOL hoặc có mẫu argmax khác.
+Exit 0 khi khớp hoàn toàn; exit 1 nếu header sai định dạng, đặc trưng lệch quá FEAT_TOL hoặc có mẫu argmax khác.
 Lưu ý: phải chạy với ĐÚNG tập dữ liệu đã dùng khi train header (train lại phải ra cùng trọng số).
 """
 import argparse
@@ -72,7 +72,7 @@ def fw_forward(arrs, n_layers, x):
 
 
 class FwFeatures:
-    """Mô phỏng tinyml_add_sample(t, h, light, now_ms) phiên bản 2 (C3), tính bằng float32."""
+    """Mô phỏng tinyml_add_sample(t, h, now_ms) phiên bản 3, tính bằng float32."""
 
     def __init__(self, window=WINDOW, gap_s=GAP_RESET_S):
         self.W = window
@@ -84,7 +84,7 @@ class FwFeatures:
         self.pos = 0
         self.last_ms = 0
 
-    def add(self, t, h, light, now_ms):
+    def add(self, t, h, now_ms):
         f32 = np.float32
         t, h, now_ms = f32(t), f32(h), int(now_ms) & 0xFFFFFFFF
         if self.count and ((now_ms - self.last_ms) & 0xFFFFFFFF) > self.gap_ms:
@@ -101,13 +101,13 @@ class FwFeatures:
         self.pos = (self.pos + 1) % self.W
         self.count = min(self.count + 1, self.W)
         self.last_ms = now_ms
-        return [t, h, f32(light), d_t, d_h]
+        return [t, h, d_t, d_h]
 
 
 def fw_session_features(rows):
     fw = FwFeatures()
     t0 = rows[0][0] if rows else 0
-    return [fw.add(t, h, l, round((ts - t0) * 1000)) for (ts, t, h, l, _) in rows]
+    return [fw.add(t, h, round((ts - t0) * 1000)) for (ts, t, h, _) in rows]
 
 
 def main():
@@ -122,9 +122,9 @@ def main():
           f"feature set {defs.get('MODEL_FEATURE_SET', '?')}")
     errs = check_contract(defs, classes)
     for e in errs:
-        print(f"[hợp đồng] LỖI: {e}")
+        print(f"[định dạng] LỖI: {e}")
     if errs:
-        print("KẾT QUẢ: FAIL (header không theo hợp đồng C3)")
+        print("KẾT QUẢ: FAIL (header sai định dạng)")
         sys.exit(1)
     n_layers = int(defs["MODEL_N_LAYERS"])
     hidden = tuple(int(v) for v in arrs["MODEL_LAYER_OUT"][:-1])
@@ -147,7 +147,7 @@ def main():
     print(f"[đặc trưng] {len(X)} mẫu, {len(files)} phiên; max |firmware - python| theo cột "
           + ", ".join(f"{n}={d:.2g}" for n, d in zip(FEATURES, feat_diff)))
     print(f"[đặc trưng] max lệch {feat_diff.max():.2g}: "
-          f"{'≤' if feat_diff.max() <= 1e-4 else '>'} 1e-4 (tiêu chí FW-5); ngưỡng fail của script {FEAT_TOL:g} "
+          f"{'≤' if feat_diff.max() <= 1e-4 else '>'} 1e-4; ngưỡng fail của script {FEAT_TOL:g} "
           "(float32 với dt nhỏ có thể lệch cỡ 1e-4 mà không sai công thức)")
     if feat_diff.max() > FEAT_TOL:
         fails.append(f"đặc trưng lệch {feat_diff.max():.3g} > {FEAT_TOL}")
@@ -185,15 +185,15 @@ def main():
     p_bad = np.array([fw_forward(bad, n_layers, x) for x in X[:n_chk]])
     print(f"[đối chứng] nếu export quên .T thì argmax chỉ khớp {np.mean(p_bad.argmax(1) == p_sk[:n_chk].argmax(1)):.1%}")
 
-    # --- 4. Thông tin: cùng xu hướng vật lý, đổi chu kỳ đo thì kết luận không đổi (nhờ C3) ---
+    # --- 4. Thông tin: cùng xu hướng vật lý, đổi chu kỳ đo thì kết luận không đổi ---
     for T, H, rt, rh in [(29, 55, 0.004, -0.01), (28, 70, -0.002, 0.01)]:
         out = []
         for per in (5, 30, 60):
             fw = FwFeatures()
             for i in range(WINDOW + 1):
-                f = fw.add(T + rt * per * (i - WINDOW), H + rh * per * (i - WINDOW), 1800, i * per * 1000)
+                f = fw.add(T + rt * per * (i - WINDOW), H + rh * per * (i - WINDOW), i * per * 1000)
             p = fw_forward(arrs, n_layers, f)
-            out.append(f"{per}s: d_temp={float(f[3]):+.2f}/ph -> {CLASSES[int(p.argmax())]} ({p.max():.2f})")
+            out.append(f"{per}s: d_temp={float(f[2]):+.2f}/ph -> {CLASSES[int(p.argmax())]} ({p.max():.2f})")
         print(f"[chu kỳ] T={T} H={H} xu hướng {rt * 60:+.2f} °C/ph, {rh * 60:+.2f} %/ph | " + " | ".join(out))
 
     if fails:

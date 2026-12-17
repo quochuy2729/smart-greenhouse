@@ -1,25 +1,7 @@
-// OTA firmware qua CoreIOT (T14).
-// Quy trình (theo ThingsBoard OTA):
-//  1. Upload gh_hub-<FW_VERSION>.bin lên CoreIOT (OTA updates, checksum SHA-256), gán cho device/profile.
-//  2. CoreIOT đẩy shared attribute fw_title, fw_version, fw_checksum, fw_checksum_algorithm, fw_size.
-//  3. Hub so với FW_VERSION đang chạy; khác (và không bị chặn) thì tải qua HTTP:
-//       GET /api/v1/{token}/firmware?title=..&version=..
-//  4. Ghi vào phân vùng OTA còn lại, tính SHA-256 trong lúc tải, so với fw_checksum.
-//  5. Đúng -> khởi động lại vào bản mới; sai -> FAILED, giữ bản cũ.
-//  6. Bản mới chạy ở trạng thái PENDING_VERIFY: chỉ được xác nhận khi MQTT ổn định 30 s.
-//     120 s không lên được MQTT -> rollback về bản cũ (bootloader cũng tự rollback nếu
-//     bản mới bị reset trước khi xác nhận, vd. crash).
-//
-// Trạng thái gửi lên dưới dạng telemetry fw_state (C4):
-//   DOWNLOADING, DOWNLOADED, VERIFIED, UPDATING, UPDATED, FAILED (kèm fw_error).
-// Boot bình thường KHÔNG gửi fw_state, chỉ gửi current_fw_title / current_fw_version.
-//
-// NVS namespace "ghota":
-//   failed_ver   : bản đã lỗi chắc chắn (hoặc lỗi mạng quá OTA_MAX_RETRIES lần), không tự thử lại.
-//                  Gán một bản KHÁC thì xóa chặn (C4).
-//   pending      : bản vừa ghi xong, chờ boot vào để kiểm tra.
-//   pending_part : nhãn phân vùng đã ghi bản đó (ota_0/ota_1), để phân biệt "lên bản mới
-//                  nhưng sai FW_VERSION" với "bị rollback về phân vùng cũ".
+// OTA firmware qua CoreIOT (T14): nhận fw_* từ shared attribute, tải qua HTTP vào phân vùng
+// còn lại, so SHA-256 rồi khởi động lại. Bản mới chỉ được xác nhận khi MQTT ổn định 30 s;
+// quá 120 s không kết nối được thì rollback về bản cũ.
+// NVS "ghota": failed_ver = bản bị chặn; pending, pending_part = bản vừa ghi và phân vùng của nó.
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <Update.h>
@@ -32,7 +14,7 @@
 #include "modules.h"
 
 // Hook weak của Arduino core (esp32-hal-misc.c, initArduino()). Mặc định trả false nên core
-// tự gọi esp_ota_mark_app_valid_cancel_rollback() ngay khi boot -> rollback vô tác dụng (B-16).
+// tự gọi esp_ota_mark_app_valid_cancel_rollback() ngay khi boot -> rollback vô tác dụng.
 // Trả true: core bỏ qua bước đó, hub tự xác nhận trong ota_rollback_check().
 extern "C" bool verifyRollbackLater() { return true; }
 
@@ -78,7 +60,7 @@ void ota_on_attributes(const char *title, const char *version, const char *check
     Serial.printf("[OTA] bỏ qua fw_title=%s (máy này là %s)\n", title, FW_TITLE);
     return;
   }
-  // C4: gán một bản khác bản bị chặn -> xóa chặn
+  // Gán một bản khác bản bị chặn -> xóa chặn
   if (failed_ver.length() && failed_ver != version) {
     Serial.printf("[OTA] fw_version=%s khác bản bị chặn %s -> bỏ chặn\n", version, failed_ver.c_str());
     failed_ver = "";
@@ -121,14 +103,14 @@ static String to_hex(const uint8_t *d, size_t n) {
 
 // Lỗi mạng tạm thời (mất kết nối giữa chừng, HTTP mã âm / 5xx) được thử lại OTA_MAX_RETRIES lần,
 // cách nhau OTA_RETRY_DELAY_MS. Hết lượt, hoặc lỗi chắc chắn (checksum, 4xx, flash, thuật toán)
-// thì mới chặn target_version để không tải lặp vô hạn (C4). Nhờ vậy Wi-Fi chập chờn lúc demo
+// thì mới chặn target_version để không tải lặp vô hạn. Nhờ vậy Wi-Fi chập chờn lúc demo
 // không bắt phải gán bản khác mới thử lại được.
 static uint8_t retry_count = 0;
 static String retry_version;
 static uint32_t retry_at_ms = 0;
 static bool retry_scheduled = false;
 
-// msg phải là một chuỗi fw_error cố định của C4.
+// msg phải là một chuỗi fw_error cố định.
 static void ota_fail(const char *msg, bool transient = false) {
   Update.abort();
   if (retry_version != target_version) {
@@ -149,7 +131,7 @@ static void ota_fail(const char *msg, bool transient = false) {
 }
 
 static void ota_perform() {
-  // (C4) Chỉ SHA-256 mới được xác minh. Kiểm TRƯỚC khi tải để không bao giờ tới VERIFIED
+  // Chỉ SHA-256 mới được xác minh. Kiểm TRƯỚC khi tải để không bao giờ tới VERIFIED
   // khi chưa thực sự so checksum.
   if (!target_algo.equalsIgnoreCase("SHA256")) {
     Serial.printf("[OTA] thuật toán checksum %s không hỗ trợ, cần SHA256\n", target_algo.c_str());
@@ -348,7 +330,7 @@ void ota_loop() {
         coreiot_publish_fw_state("FAILED", "rolled back");
         break;
       default:
-        break;   // C4: boot bình thường không gửi fw_state (không còn IDLE)
+        break;   // boot bình thường không gửi fw_state (không còn IDLE)
     }
     // Báo phiên bản đang chạy để CoreIOT biết thiết bị đang ở bản nào
     coreiot_publish_current_fw();

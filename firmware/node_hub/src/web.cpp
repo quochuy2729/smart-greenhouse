@@ -1,8 +1,8 @@
 // Web server cục bộ trên hub (T07): xem số đo và điều khiển quạt trong mạng LAN,
 // vẫn dùng được khi mất Internet. Truy cập http://<ip-hub>/ hoặc http://gh-hub.local/
-// FW-12: GET / và /api/state để mở (chỉ đọc). Mọi POST (lệnh điều khiển) cần HTTP Basic auth
+// GET / và /api/state để mở (chỉ đọc). Mọi POST (lệnh điều khiển) cần HTTP Basic auth
 // với WEB_USER/WEB_PASS trong secrets.h; sai/thiếu -> 401. Trình duyệt tự hỏi mật khẩu một lần.
-// Không có form sửa temp_high/interval_ms: hai tham số đó lấy từ shared attribute (C1).
+// Không có form sửa temp_high/interval_ms: hai tham số đó lấy từ shared attribute.
 #include <WiFi.h>
 #include <WebServer.h>
 #include <ESPmDNS.h>
@@ -37,7 +37,7 @@ small{color:#5b6b61}
 <div class="grid">
  <div class="card"><div class="k">Nhiệt độ</div><div class="v" id="t">–</div></div>
  <div class="card"><div class="k">Độ ẩm</div><div class="v" id="h">–</div></div>
- <div class="card"><div class="k">Ánh sáng</div><div class="v" id="l">–</div></div>
+ <div class="card"><div class="k">Có người (PIR)</div><div class="v" id="pir">–</div></div>
  <div class="card"><div class="k">AI (TinyML)</div><div class="v" id="ai">–</div></div>
  <div class="card"><div class="k">Quạt</div><div class="v" id="fan">–</div></div>
  <div class="card"><div class="k">ESP-NOW mất gói</div><div class="v" id="loss">–</div></div>
@@ -56,7 +56,7 @@ function cmd(u){fetch(u,{method:'POST'}).then(r=>{if(r.status==401)alert('Sai t�
 function load(){fetch('/api/state').then(r=>r.json()).then(s=>{S=s;
  t.textContent=s.sensor_ok?s.temperature.toFixed(1)+' °C':'lỗi';
  h.textContent=s.sensor_ok?s.humidity.toFixed(0)+' %':'lỗi';
- l.textContent=s.light;
+ pir.textContent=s.sensor_online?(s.motion?'CÓ':'không'):'–';
  ai.textContent=s.ai_state+' '+Math.round(s.ai_conf*100)+'%';
  fan.textContent=(s.fan?'BẬT':'TẮT')+' ('+s.fan_source+')';
  loss.textContent=s.espnow_loss_pct.toFixed(1)+' %';
@@ -71,7 +71,7 @@ static void send_state() {
   JsonDocument d;
   d["temperature"] = isnan(app.temperature) ? 0 : app.temperature;
   d["humidity"] = isnan(app.humidity) ? 0 : app.humidity;
-  d["light"] = app.light;
+  d["motion"] = app.motion;
   d["sensor_ok"] = app.sensor_ok;
   d["sensor_online"] = app.sensor_online;
   d["ai_state"] = app.ai_label;

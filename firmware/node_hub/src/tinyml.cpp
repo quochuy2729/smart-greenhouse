@@ -1,28 +1,20 @@
-// TinyML trên thiết bị (T04): mạng MLP nhỏ phân loại tình trạng vi khí hậu.
-// Trọng số được sinh bởi tools/train.py (T05) vào include/model_data.h.
-// Đặc trưng phiên bản 2 (hợp đồng C3, đúng thứ tự trong model):
-//   temperature, humidity, light  số đo của mẫu hiện tại
-//   d_temp, d_hum                 xu hướng theo THỜI GIAN, đơn vị "mỗi phút":
-//                                   d_x = (x - x_ref) * 60 / dt_s
-//     x_ref : mẫu cách MODEL_WINDOW mẫu về trước, hoặc mẫu đầu chuỗi nếu chưa đủ
-//     dt_s  : số giây giữa hai mẫu, theo millis() lúc hub nhận gói
-//     d_x = 0 nếu đang ở mẫu đầu chuỗi hoặc dt_s < 1
-//   Chuỗi lịch sử reset khi hai mẫu liên tiếp cách nhau hơn MODEL_GAP_RESET_S giây.
-// Nhờ chia theo thời gian, đặc trưng không phụ thuộc chu kỳ đo (5 s hay 60 s) (A-11/B-11).
-// Phía Python: tools/common.py session_features() phải tính giống hệt.
+// TinyML trên thiết bị (T04): MLP nhỏ phân loại vi khí hậu thành normal/hot/dry/humid.
+// Trọng số do tools/train.py (T05) sinh ra trong include/model_data.h.
+// Đặc trưng: temperature, humidity, d_temp, d_hum. Hai xu hướng d_* tính theo phút nên
+// không phụ thuộc chu kỳ đo. tools/common.py session_features() phải tính giống hệt.
 #include <Arduino.h>
 #include "app.h"
 #include "modules.h"
 #include "model_data.h"
 
-#if !defined(MODEL_FEATURE_SET) || MODEL_FEATURE_SET != 2
-#error "model_data.h không dùng đặc trưng phiên bản 2 (C3): chạy lại tools/train.py"
+#if !defined(MODEL_FEATURE_SET) || MODEL_FEATURE_SET != 3
+#error "model_data.h không dùng đặc trưng phiên bản 3: chạy lại tools/train.py"
 #endif
 #ifndef MODEL_GAP_RESET_S
-#error "model_data.h thiếu MODEL_GAP_RESET_S (C3): chạy lại tools/train.py"
+#error "model_data.h thiếu MODEL_GAP_RESET_S: chạy lại tools/train.py"
 #endif
 #if MODEL_N_CLASSES != 4
-#error "Firmware cần đúng 4 lớp normal/hot/dry/humid (B-04): kiểm tra dữ liệu train"
+#error "Firmware cần đúng 4 lớp normal/hot/dry/humid: kiểm tra dữ liệu train"
 #endif
 
 // Ring buffer MODEL_WINDOW mẫu hợp lệ gần nhất (không gồm mẫu hiện tại)
@@ -35,7 +27,7 @@ static bool have_features = false;
 
 const char *tinyml_model_version() { return MODEL_VERSION; }
 
-void tinyml_add_sample(float t, float h, uint16_t light, uint32_t now_ms) {
+void tinyml_add_sample(float t, float h, uint32_t now_ms) {
   // Mẫu lỗi (DHT20 không đọc được) không vào chuỗi; hub cũng không in dòng CSV cho mẫu này
   if (!app.sensor_ok || isnan(t) || isnan(h)) {
     have_features = false;
@@ -63,9 +55,8 @@ void tinyml_add_sample(float t, float h, uint16_t light, uint32_t now_ms) {
 
   feat[0] = t;
   feat[1] = h;
-  feat[2] = light;
-  feat[3] = d_t;
-  feat[4] = d_h;
+  feat[2] = d_t;
+  feat[3] = d_h;
   have_features = true;
 
   hist_t[hist_pos] = t;
@@ -119,6 +110,6 @@ void tinyml_run() {
   app.ai_class = best;
   app.ai_label = MODEL_CLASSES[best];
   app.ai_conf = probs[best];
-  Serial.printf("[AI] %s (%.0f%%) dT=%.2f dH=%.2f /phút in %lu us\n", app.ai_label, 100 * app.ai_conf, feat[3],
-                feat[4], (unsigned long)app.ai_infer_us);
+  Serial.printf("[AI] %s (%.0f%%) dT=%.2f dH=%.2f /phút in %lu us\n", app.ai_label, 100 * app.ai_conf, feat[2],
+                feat[3], (unsigned long)app.ai_infer_us);
 }

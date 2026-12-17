@@ -1,4 +1,4 @@
-// Node cảm biến (T06 – ESP-NOW): đọc DHT20 (I2C) + cảm biến ánh sáng,
+// Node cảm biến (T06 – ESP-NOW): đọc DHT20 (I2C) và PIR,
 // gửi về hub qua ESP-NOW. Không dùng Wi-Fi router.
 //
 // Cơ chế:
@@ -35,6 +35,7 @@ static uint8_t ack_channel;
 static uint32_t seq = 0;
 static uint8_t last_retries = 0;
 static uint8_t fail_cycles = 0;
+static bool motion_latched = false;     // giữ lại chuyển động xảy ra giữa hai lần gửi
 
 // ---------------- Callback ESP-NOW (chạy trong task Wi-Fi, chỉ đặt cờ) ----------------
 static void on_sent(const esp_now_send_info_t *, esp_now_send_status_t status) {
@@ -116,6 +117,11 @@ static bool scan_for_hub() {
   return false;
 }
 
+static void poll_pir() {
+  if (millis() < PIR_WARMUP_MS) return;
+  if (digitalRead(PIR_PIN) || digitalRead(PIR_PIN2)) motion_latched = true;
+}
+
 static bool read_dht20(float &t, float &h) {
   if (dht20.requestData() != 0) return false;
   delay(80);
@@ -133,8 +139,12 @@ static bool read_dht20(float &t, float &h) {
 // ---------------- Arduino ----------------
 void setup() {
   Serial.begin(115200);
+  // USB CDC: cắm máy tính mà không mở Serial Monitor thì mỗi lần in chờ tới 2 s (20 x 100 ms),
+  // làm nghẽn loop(). Đặt 0 để bỏ log thừa thay vì chờ.
+  Serial.setTxTimeoutMs(0);
   pinMode(LED_PIN, OUTPUT);
-  analogReadResolution(12);
+  pinMode(PIR_PIN, INPUT_PULLDOWN);
+  pinMode(PIR_PIN2, INPUT_PULLDOWN);
   Wire.begin(I2C_SDA, I2C_SCL);
   dht20.begin();
 
@@ -177,6 +187,7 @@ void loop() {
     }
   }
 
+  poll_pir();
   if (millis() - last < interval_ms) {
     delay(10);
     return;
@@ -190,10 +201,10 @@ void loop() {
   pkt.sensor_ok = read_dht20(t, h) ? 1 : 0;
   pkt.temperature = t;
   pkt.humidity = h;
-  pkt.light = analogRead(LIGHT_PIN);
+  pkt.motion = motion_latched ? 1 : 0;
   pkt.retries = last_retries;
   pkt.uptime_s = millis() / 1000;
-  pkt.interval_ms = interval_ms;      // hub so với chu kỳ nó muốn, lệch thì gửi lại CONFIG (FW-11)
+  pkt.interval_ms = interval_ms;      // hub so với chu kỳ nó muốn, lệch thì gửi lại CONFIG
 
   uint8_t attempt = 0;
   bool ok = false;
@@ -204,11 +215,12 @@ void loop() {
   }
   last_retries = attempt;
 
-  Serial.printf("[DATA] seq=%lu T=%.1f H=%.1f L=%u ok=%d retries=%u -> %s\n", (unsigned long)pkt.seq,
-                t, h, pkt.light, pkt.sensor_ok, attempt, ok ? "ACK" : "FAIL");
+  Serial.printf("[DATA] seq=%lu T=%.1f H=%.1f PIR=%u ok=%d retries=%u -> %s\n", (unsigned long)pkt.seq,
+                t, h, pkt.motion, pkt.sensor_ok, attempt, ok ? "ACK" : "FAIL");
 
   if (ok) {
     fail_cycles = 0;
+    motion_latched = false;           // gửi hỏng thì giữ lại cho gói sau
     digitalWrite(LED_PIN, HIGH);
     delay(30);
     digitalWrite(LED_PIN, LOW);

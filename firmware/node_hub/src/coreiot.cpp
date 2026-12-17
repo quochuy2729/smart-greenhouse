@@ -1,20 +1,6 @@
-// Kết nối CoreIOT qua MQTT (ThingsBoard Device API).
-//  publish   v1/devices/me/telemetry            số đo, AI, trạng thái quạt (T11)
-//  publish   v1/devices/me/attributes           client attribute: ip, fw, model
-//  subscribe v1/devices/me/attributes           shared attribute: temp_high, interval_ms, fw_*
-//  subscribe v1/devices/me/rpc/request/+        lệnh RPC từ dashboard / RuleChain (T12)
-//
-// Nguồn sự thật của từng tham số (hợp đồng C1):
-//  - fan_auto   : THIẾT BỊ (NVS). Đổi bằng RPC setAuto hoặc web /api/auto, không đọc shared attribute.
-//  - temp_high  : shared attribute trên server (dashboard/bot ghi). Hub nhận, lưu cache NVS để
-//                 điều khiển dự phòng khi mất mạng.
-//  - interval_ms: shared attribute trên server. RPC setInterval chỉ để debug, lần kết nối sau
-//                 sẽ bị shared attribute ghi đè.
-//
-// Ba loại gói telemetry (C2: chỉ gói số đo có sensor_online và ai_state):
-//  - gói số đo  (coreiot_publish_telemetry) : số đo, AI, fan, fan_auto, temp_high, seq, ...
-//  - gói state  (coreiot_publish_state)     : fan, fan_source, fan_auto, temp_high, interval_ms
-//  - gói OTA    (fw_state / current_fw_*)
+// Kết nối CoreIOT qua MQTT (ThingsBoard Device API): telemetry, attribute, RPC (T11, T12).
+// Nguồn sự thật: fan_auto ở thiết bị (NVS); temp_high và interval_ms ở shared attribute.
+// Ba loại gói telemetry: số đo (chỉ gói này có sensor_online, ai_state), trạng thái quạt, OTA.
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
@@ -34,7 +20,7 @@ static const char *TOPIC_ATTR_REQ = "v1/devices/me/attributes/request/1";
 static const char *TOPIC_ATTR_RESP = "v1/devices/me/attributes/response/+";
 static const char *TOPIC_RPC_REQ = "v1/devices/me/rpc/request/+";
 
-// Serialize rồi gửi. Kiểm kích thước trước (B-18): JSON bị cắt cụt thì ThingsBoard bỏ cả gói
+// Serialize rồi gửi. Kiểm kích thước trước: JSON bị cắt cụt thì ThingsBoard bỏ cả gói
 // mà không báo gì, nên thà không gửi và log rõ.
 static bool publish_json(const char *topic, JsonDocument &doc) {
   if (!mqtt.connected()) return false;
@@ -53,7 +39,7 @@ static bool publish_json(const char *topic, JsonDocument &doc) {
 
 // ---------------- Shared attributes ----------------
 static void apply_shared(JsonObjectConst s) {
-  // C1: fan_auto KHÔNG nhận từ shared attribute nữa (thiết bị là nguồn sự thật).
+  // fan_auto KHÔNG nhận từ shared attribute nữa (thiết bị là nguồn sự thật).
   if (s["temp_high"].is<float>()) {
     app.temp_high = s["temp_high"];
     settings_save();
@@ -68,7 +54,7 @@ static void apply_shared(JsonObjectConst s) {
 
 // ---------------- RPC ----------------
 static void handle_rpc(const char *req_id, JsonDocument &req) {
-  // B-01: tham số đầu trỏ vào bộ đệm nhận của PubSubClient. Mọi mqtt.publish()
+  // Tham số đầu trỏ vào bộ đệm nhận của PubSubClient. Mọi mqtt.publish()
   // (vd. coreiot_publish_state() trong fan_set) đều ghi đè chính bộ đệm đó, nên
   // phải chép id ra ngay đầu hàm và từ đây chỉ dùng bản chép.
   char id[16];
@@ -82,10 +68,10 @@ static void handle_rpc(const char *req_id, JsonDocument &req) {
     // Dashboard switch gửi params là bool; RuleChain/bot gửi {"on":bool,"source":"rulechain"|"assistant"}
     bool on = params.is<bool>() ? params.as<bool>() : (params["on"] | false);
     // src trỏ vào JsonDocument của callback: chỉ dùng để so sánh và truyền vào fan_set(),
-    // fan_set() tự quy về chuỗi literal trong whitelist (V-01), không lưu con trỏ này.
+    // fan_set() tự quy về chuỗi literal trong whitelist, không lưu con trỏ này.
     const char *src = params["source"] | "coreiot";
     if (!strcmp(src, "rulechain") && !app.fan_auto) {
-      // C1: người dùng đã tắt chế độ auto -> RuleChain không được tự đổi quạt
+      // Người dùng đã tắt chế độ auto -> RuleChain không được tự đổi quạt
       resp["fan"] = app.fan_on;
       resp["fan_auto"] = false;
       resp["ignored"] = "auto_off";
@@ -105,7 +91,7 @@ static void handle_rpc(const char *req_id, JsonDocument &req) {
   } else if (!strcmp(method, "getAuto")) {
     resp.set(app.fan_auto);
   } else if (!strcmp(method, "setInterval")) {
-    // Chỉ để debug (V-02): shared attribute interval_ms ghi đè khi kết nối lại
+    // Chỉ để debug: shared attribute interval_ms ghi đè khi kết nối lại
     interval_set(params.is<uint32_t>() ? params.as<uint32_t>() : (params["ms"] | DEFAULT_INTERVAL_MS));
     resp["interval_ms"] = app.interval_ms;
   } else if (!strcmp(method, "reboot")) {
@@ -154,7 +140,7 @@ static void on_connected() {
   publish_json(TOPIC_ATTR, attr);
 
   // Lấy shared attribute hiện có (cấu hình + firmware được gán) ngay khi kết nối.
-  // C1: không xin fan_auto (thiết bị là nguồn sự thật).
+  // Không xin fan_auto (thiết bị là nguồn sự thật).
   mqtt.publish(TOPIC_ATTR_REQ,
                "{\"sharedKeys\":\"temp_high,interval_ms,fw_title,fw_version,"
                "fw_checksum,fw_checksum_algorithm,fw_size\"}");
@@ -166,7 +152,7 @@ void coreiot_begin() {
   mqtt.setCallback(on_message);
   mqtt.setBufferSize(1024);
   mqtt.setKeepAlive(30);
-  // V-04 / B-10: mặc định connect TCP chờ 3 s và chờ CONNACK tới 15 s, trong lúc đó loop()
+  // Mặc định connect TCP chờ 3 s và chờ CONNACK tới 15 s, trong lúc đó loop()
   // đứng yên (không nhận ESP-NOW, không phục vụ web). Rút ngắn còn 1.5 s + 3 s.
   net.setConnectionTimeout(MQTT_CONN_TIMEOUT_MS);
   mqtt.setSocketTimeout(MQTT_SOCKET_TIMEOUT_S);
@@ -187,7 +173,7 @@ void coreiot_loop() {
     }
     if (WiFi.status() == WL_CONNECTED && (int32_t)(millis() - next_try_ms) >= 0) {
       uint32_t t0 = millis();
-      // K-03: tra DNS không bị setConnectionTimeout giới hạn (lwIP thử lại vài lần, có thể chặn
+      // Tra DNS không bị setConnectionTimeout giới hạn (lwIP thử lại vài lần, có thể chặn
       // nhiều giây khi mất WAN). Nhớ IP sau lần tra thành công, các lần thử sau nối thẳng IP;
       // chỉ tra lại sau MQTT_DNS_RETRY_FAILS lần nối IP thất bại liên tiếp (phòng server đổi IP).
       static IPAddress broker_ip;
@@ -231,7 +217,7 @@ void coreiot_loop() {
 }
 
 // Gói số đo. Gửi sau mỗi gói DATA (giới hạn 1 gói / TELEMETRY_MIN_MS) và heartbeat 30 s khi
-// sensor offline (C2).
+// sensor offline.
 void coreiot_publish_telemetry() {
   if (millis() - last_telemetry_ms < TELEMETRY_MIN_MS) {
     telemetry_pending = true;   // gửi bù ở coreiot_loop()
@@ -247,9 +233,9 @@ void coreiot_publish_telemetry() {
       doc["temperature"] = serialized(String(app.temperature, 1));
       doc["humidity"] = serialized(String(app.humidity, 1));
     }
-    doc["light"] = app.light;
+    doc["motion"] = app.motion;
     doc["sensor_ok"] = app.sensor_ok;
-    // C5: để đo độ trễ / mất gói đầu-cuối
+    // Để đo độ trễ / mất gói đầu-cuối
     doc["seq"] = app.last_seq;
     doc["sensor_uptime_s"] = app.sensor_uptime_s;
     doc["ai_state"] = app.ai_label;
@@ -257,13 +243,13 @@ void coreiot_publish_telemetry() {
     doc["ai_conf"] = serialized(String(app.ai_conf, 2));
     doc["ai_infer_us"] = app.ai_infer_us;
   } else {
-    // C2 (B-13): sensor offline -> không gửi lại số đo cũ; AI chưa biết
+    // Sensor offline -> không gửi lại số đo cũ; AI chưa biết
     doc["ai_state"] = "unknown";
     doc["ai_class"] = -1;
     doc["ai_conf"] = serialized("0.00");
   }
   doc["fan"] = app.fan_on;
-  // C1: RuleChain chỉ thấy key của message hiện tại, nên gói số đo phải mang fan_auto và temp_high
+  // RuleChain chỉ thấy key của message hiện tại, nên gói số đo phải mang fan_auto và temp_high
   doc["fan_auto"] = app.fan_auto;
   doc["temp_high"] = app.temp_high;
   uint32_t total = app.rx_count + app.lost_count;
@@ -275,7 +261,7 @@ void coreiot_publish_telemetry() {
   doc["wifi_rssi"] = WiFi.RSSI();
   doc["heap"] = ESP.getFreeHeap();
 
-  // Log kích thước mỗi khi đạt mức lớn nhất mới (kiểm còn dư so với MQTT_JSON_BUF, B-18)
+  // Log kích thước mỗi khi đạt mức lớn nhất mới (kiểm còn dư so với MQTT_JSON_BUF)
   static size_t max_size = 0;
   size_t size = measureJson(doc);
   if (size > max_size) {
@@ -304,7 +290,7 @@ void coreiot_publish_current_fw() {
   publish_json(TOPIC_TELEMETRY, doc);
 }
 
-// state phải là một trong DOWNLOADING, DOWNLOADED, VERIFIED, UPDATING, UPDATED, FAILED (C4)
+// state phải là một trong DOWNLOADING, DOWNLOADED, VERIFIED, UPDATING, UPDATED, FAILED
 void coreiot_publish_fw_state(const char *state, const char *error) {
   app.fw_state = state;
   JsonDocument doc;

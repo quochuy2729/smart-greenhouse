@@ -1,4 +1,4 @@
-"""Kiểm tra nhanh đặc trưng phiên bản 2 (hợp đồng C3) trong common.py.
+"""Kiểm tra nhanh đặc trưng phiên bản 3 trong common.py.
 
   python test_features.py          # in kết quả, exit 1 nếu có kiểm tra sai
   python -m pytest test_features.py
@@ -28,14 +28,14 @@ def physical_session(period_s, duration_s=1800, noise=True, seed=1):
     for ts in np.arange(0, duration_s + 1e-9, period_s):
         t = 28 + RATE_T * ts + (rng.normal(0, 0.03) if noise else 0)
         h = 60 + RATE_H * ts + (rng.normal(0, 0.1) if noise else 0)
-        rows.append((float(ts), round(t, 2), round(h, 2), 1800.0, "normal"))
+        rows.append((float(ts), round(t, 2), round(h, 2), "normal"))
     return rows
 
 
 def steady_mean(rows):
     X, _ = session_features(rows)
     X = np.array(X)[WINDOW:]          # bỏ đoạn đầu chuỗi chưa đủ cửa sổ
-    return X[:, 3].mean(), X[:, 4].mean()
+    return X[:, 2].mean(), X[:, 3].mean()
 
 
 def test_interval_invariance():
@@ -56,26 +56,26 @@ def test_interval_invariance():
 
 
 def test_chain_start_and_small_dt():
-    rows = [(0.0, 25.0, 50.0, 0.0, "normal"), (0.5, 26.0, 51.0, 0.0, "normal"), (5.0, 27.0, 52.0, 0.0, "normal")]
+    rows = [(0.0, 25.0, 50.0, "normal"), (0.5, 26.0, 51.0, "normal"), (5.0, 27.0, 52.0, "normal")]
     X, _ = session_features(rows)
-    assert X[0][3:] == [0.0, 0.0], X[0]                       # mẫu đầu chuỗi
-    assert X[1][3:] == [0.0, 0.0], X[1]                       # dt = 0.5 s < 1
-    assert abs(X[2][3] - (27 - 25) * 60 / 5) < 1e-9, X[2]     # x_ref = mẫu đầu chuỗi
+    assert X[0][2:] == [0.0, 0.0], X[0]                       # mẫu đầu chuỗi
+    assert X[1][2:] == [0.0, 0.0], X[1]                       # dt = 0.5 s < 1
+    assert abs(X[2][2] - (27 - 25) * 60 / 5) < 1e-9, X[2]     # x_ref = mẫu đầu chuỗi
     print("[đầu chuỗi / dt<1] OK")
 
 
 def test_gap_reset():
-    rows = [(i * 5.0, 25.0 + i, 50.0, 0.0, "hot") for i in range(10)]
+    rows = [(i * 5.0, 25.0 + i, 50.0, "hot") for i in range(10)]
     gap_start = rows[-1][0] + GAP_RESET_S + 1
-    rows += [(gap_start + i * 5.0, 40.0 + i, 50.0, 0.0, "hot") for i in range(10)]
+    rows += [(gap_start + i * 5.0, 40.0 + i, 50.0, "hot") for i in range(10)]
     X, _ = session_features(rows)
-    assert X[10][3] == 0.0, X[10]                             # mẫu đầu sau khoảng hở
-    assert abs(X[11][3] - 1 * 60 / 5) < 1e-9, X[11]           # chỉ so với mẫu sau khoảng hở
-    assert abs(X[17][3] - WINDOW * 60 / (WINDOW * 5)) < 1e-9  # đủ cửa sổ trong chuỗi mới
+    assert X[10][2] == 0.0, X[10]                             # mẫu đầu sau khoảng hở
+    assert abs(X[11][2] - 1 * 60 / 5) < 1e-9, X[11]           # chỉ so với mẫu sau khoảng hở
+    assert abs(X[17][2] - WINDOW * 60 / (WINDOW * 5)) < 1e-9  # đủ cửa sổ trong chuỗi mới
     # Khoảng hở đúng bằng GAP_RESET_S thì chưa reset
-    rows2 = [(0.0, 25.0, 50.0, 0.0, "hot"), (float(GAP_RESET_S), 26.0, 50.0, 0.0, "hot")]
+    rows2 = [(0.0, 25.0, 50.0, "hot"), (float(GAP_RESET_S), 26.0, 50.0, "hot")]
     X2, _ = session_features(rows2)
-    assert abs(X2[1][3] - 60 / GAP_RESET_S) < 1e-9, X2[1]
+    assert abs(X2[1][2] - 60 / GAP_RESET_S) < 1e-9, X2[1]
     print(f"[khoảng hở > {GAP_RESET_S} s] OK")
 
 
@@ -84,9 +84,9 @@ def test_load_session_comments():
         p = os.path.join(d, "hot_test.csv")
         with open(p, "w", encoding="utf-8", newline="") as f:
             f.write("# port=COM5 start=2026-11-15T10:00:00 skip_first=60s\n# note: máy sấy cách 20 cm\n")
-            f.write("time,temperature,humidity,light,label\n1000.0,30.1,50.2,1800,hot\n1005.0,30.2,50.1,1801,hot\n")
+            f.write("time,temperature,humidity,label\n1000.0,30.1,50.2,hot\n1005.0,30.2,50.1,hot\n")
         rows = load_session(p)
-    assert rows == [(1000.0, 30.1, 50.2, 1800.0, "hot"), (1005.0, 30.2, 50.1, 1801.0, "hot")], rows
+    assert rows == [(1000.0, 30.1, 50.2, "hot"), (1005.0, 30.2, 50.1, "hot")], rows
     print("[load_session bỏ comment] OK")
 
 

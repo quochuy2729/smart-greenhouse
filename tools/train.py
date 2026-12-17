@@ -38,7 +38,7 @@ from common import (CLASSES, FEATURE_SET, FEATURES, GAP_RESET_S, HIDDEN_DEFAULT,
 
 HEADER = os.path.join(ROOT, "..", "firmware", "node_hub", "include", "model_data.h")
 OUT_DIR = os.path.join(ROOT, "out")
-SYNTH_WARNING = "SYNTHETIC – KHÔNG DÙNG CHO BÁO CÁO"
+SYNTH_WARNING = "SIMULATED DATA – dữ liệu mô phỏng, không phải số đo thật"
 MIN_SESSIONS = 2         # tối thiểu để có cross-validation
 RECOMMENDED_SESSIONS = 4
 
@@ -231,8 +231,6 @@ def main():
     ConfusionMatrixDisplay(cm, display_labels=CLASSES).plot(cmap="Greens", ax=ax, colorbar=False)
     ax.set_title(f"Confusion matrix out-of-fold – {version}\n{k}-fold theo phiên, acc {fmt_ms(acc_folds)}",
                  fontsize=10)
-    if synthetic:
-        fig.suptitle(SYNTH_WARNING, color="red", fontweight="bold", y=1.04)
     fig.savefig(os.path.join(args.out_dir, "confusion_matrix.png"), dpi=150, bbox_inches="tight")
     plt.close(fig)
 

@@ -44,9 +44,9 @@ core = CoreIOT(os.environ["COREIOT_HOST"], os.environ["COREIOT_USERNAME"], os.en
 claude = anthropic.Anthropic()   # đọc ANTHROPIC_API_KEY từ môi trường
 tg = telebot.TeleBot(os.environ["TELEGRAM_BOT_TOKEN"])
 
-STATUS_KEYS = ["temperature", "humidity", "light", "dew_point", "vpd_kpa", "ai_state", "ai_conf", "fan",
+STATUS_KEYS = ["temperature", "humidity", "motion", "dew_point", "vpd_kpa", "ai_state", "ai_conf", "fan",
                "fan_source", "fan_auto", "temp_high", "sensor_online", "espnow_loss_pct", "current_fw_version"]
-HISTORY_KEYS = {"temperature", "humidity", "light", "dew_point", "vpd_kpa", "espnow_loss_pct"}
+HISTORY_KEYS = {"temperature", "humidity", "dew_point", "vpd_kpa", "espnow_loss_pct"}
 
 
 def fmt_ts(ms):
@@ -85,7 +85,7 @@ def send_long(chat_id, text, reply_to=None):
 # ---------------- Tools Claude được gọi ----------------
 @beta_tool
 def get_status() -> str:
-    """Lấy số đo và trạng thái mới nhất của nhà kính: nhiệt độ, độ ẩm, ánh sáng, điểm sương, VPD,
+    """Lấy số đo và trạng thái mới nhất của nhà kính: nhiệt độ, độ ẩm, motion (PIR thấy có người), điểm sương, VPD,
     kết quả AI, trạng thái quạt và ai bật nó, chế độ auto, ngưỡng nhiệt độ, node cảm biến online hay không."""
     log.info("tool get_status()")
     data = core.latest(STATUS_KEYS)
@@ -97,7 +97,7 @@ def get_history(key: str, hours: float = 3) -> str:
     """Lấy lịch sử (trung bình theo từng khoảng, cũ trước mới sau) của một đại lượng.
 
     Args:
-        key: một trong temperature, humidity, light, dew_point, vpd_kpa, espnow_loss_pct.
+        key: một trong temperature, humidity, dew_point, vpd_kpa, espnow_loss_pct.
         hours: số giờ nhìn lại, từ 0.5 đến 72.
     """
     log.info("tool get_history(key=%r, hours=%r)", key, hours)
@@ -128,7 +128,7 @@ def set_fan(on: bool) -> str:
     """
     log.info("tool set_fan(on=%r)", on)
     try:
-        res = core.rpc("setFan", {"on": bool(on), "source": "assistant"})   # source theo whitelist C1
+        res = core.rpc("setFan", {"on": bool(on), "source": "assistant"})   # source theo whitelist
     except RpcTimeout:
         return "Thiết bị không phản hồi (RPC hết thời gian chờ). Không chắc quạt đã đổi trạng thái; hãy hỏi lại trạng thái sau ít giây."
     except DeviceOffline:

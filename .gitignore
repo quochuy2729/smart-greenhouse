@@ -13,3 +13,4 @@ tools/data/raw/synth_*.csv
 # Giao việc agy
 .agy/
 .review/
+tools/data/synth/

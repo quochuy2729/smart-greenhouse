@@ -2,7 +2,7 @@
 // Callback nhận chạy trong task Wi-Fi nên chỉ copy gói vào hàng đợi FreeRTOS;
 // loop() lấy ra xử lý, nhờ vậy AppState chỉ bị sửa ở một luồng.
 //
-// Chỉ nhận DATA từ đúng một node cảm biến (FW-10): MAC đã gửi HELLO, hoặc MAC đầu tiên gửi
+// Chỉ nhận DATA từ đúng một node cảm biến: MAC đã gửi HELLO, hoặc MAC đầu tiên gửi
 // DATA kể từ lúc hub boot (sensor dùng lại kênh đã lưu nên có thể không HELLO), và
 // hdr.node_id == SENSOR_NODE_ID. Gói từ MAC khác bị bỏ và đếm vào app.foreign_count.
 #include <WiFi.h>
@@ -17,7 +17,7 @@ struct RxItem {
   uint8_t mac[6];
   int8_t rssi;
   uint8_t len;
-  uint32_t rx_ms;     // millis() lúc callback nhận gói (C3: thời điểm hub nhận)
+  uint32_t rx_ms;     // millis() lúc callback nhận gói (thời điểm hub nhận)
   uint8_t data[64];
 };
 
@@ -91,7 +91,7 @@ void espnow_begin() {
 
 void espnow_send_config(uint32_t interval_ms) {
   if (!sensor_known) {
-    // B-12: chưa biết sensor thì chưa gửi được; gói DATA đầu tiên báo chu kỳ lệch sẽ kích hoạt gửi lại
+    // Chưa biết sensor thì chưa gửi được; gói DATA đầu tiên báo chu kỳ lệch sẽ kích hoạt gửi lại
     Serial.printf("[ESPNOW] chưa biết node cảm biến, CONFIG interval=%lu sẽ gửi khi có gói DATA\n",
                   (unsigned long)interval_ms);
     return;
@@ -128,7 +128,7 @@ static void handle_data(const RxItem &it) {
   GhData d;
   memcpy(&d, it.data, sizeof(d));
 
-  // FW-10: đã biết sensor thì KHÔNG đổi sensor_mac theo gói DATA nữa
+  // Đã biết sensor thì KHÔNG đổi sensor_mac theo gói DATA nữa
   if (d.hdr.node_id != SENSOR_NODE_ID || (sensor_known && memcmp(sensor_mac, it.mac, 6) != 0)) {
     drop_foreign(it, d.hdr.node_id);
     return;
@@ -141,32 +141,33 @@ static void handle_data(const RxItem &it) {
   app.last_seq = d.seq;
   app.rx_count++;
 
+  app.motion = d.motion;
   app.sensor_ok = d.sensor_ok;
   if (d.sensor_ok) {
     app.temperature = d.temperature;
     app.humidity = d.humidity;
   }
-  app.light = d.light;
   app.last_retries = d.retries;
   app.rssi_espnow = it.rssi;
   app.last_rx_ms = it.rx_ms;
-  app.sensor_uptime_s = d.uptime_s;     // C5
+  app.last_seen_ms = millis();
+  app.sensor_uptime_s = d.uptime_s;
   app.sensor_interval_ms = d.interval_ms;
   app.sensor_online = true;
 
-  // FW-11 (B-12): CONFIG không có ACK; sensor báo chu kỳ lệch thì gửi lại, tối đa 1 lần / 10 s
+  // CONFIG không có ACK; sensor báo chu kỳ lệch thì gửi lại, tối đa 1 lần / 10 s
   if (d.interval_ms != app.interval_ms && (!config_ever_sent || it.rx_ms - last_config_ms >= CONFIG_RESEND_MS)) {
     Serial.printf("[ESPNOW] sensor dùng interval=%lu, hub muốn %lu -> gửi lại CONFIG\n",
                   (unsigned long)d.interval_ms, (unsigned long)app.interval_ms);
     espnow_send_config(app.interval_ms);
   }
 
-  Serial.printf("[ESPNOW] seq=%lu T=%.1f H=%.1f L=%u rssi=%d lost=%lu/%lu\n", (unsigned long)d.seq,
-                d.temperature, d.humidity, d.light, it.rssi, (unsigned long)app.lost_count,
+  Serial.printf("[ESPNOW] seq=%lu T=%.1f H=%.1f PIR=%u rssi=%d lost=%lu/%lu\n", (unsigned long)d.seq,
+                d.temperature, d.humidity, d.motion, it.rssi, (unsigned long)app.lost_count,
                 (unsigned long)(app.rx_count + app.lost_count));
   // Dòng CSV cho tools/collect.py (T05). Chỉ in khi DHT20 đọc được: mẫu lỗi (T=H=0) không được
-  // lọt vào dữ liệu train, và TinyML cũng bỏ qua mẫu lỗi, nên hai bên thấy cùng một chuỗi (C3).
-  if (d.sensor_ok) Serial.printf("CSV,%.2f,%.2f,%u\n", d.temperature, d.humidity, d.light);
+  // lọt vào dữ liệu train, và TinyML cũng bỏ qua mẫu lỗi, nên hai bên thấy cùng một chuỗi.
+  if (d.sensor_ok) Serial.printf("CSV,%.2f,%.2f\n", d.temperature, d.humidity);
 }
 
 bool espnow_poll() {
@@ -186,7 +187,7 @@ bool espnow_poll() {
     } else if (h->type == GH_MSG_DATA) {
       uint32_t before = app.rx_count;
       handle_data(it);
-      // C3: trả về ngay sau mỗi gói DATA mới để loop() chạy TinyML cho TỪNG gói
+      // Trả về ngay sau mỗi gói DATA mới để loop() chạy TinyML cho TỪNG gói
       if (app.rx_count != before) return true;
     }
   }

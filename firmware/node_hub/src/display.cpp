@@ -33,7 +33,8 @@ void display_update() {
   } else if (!app.sensor_ok) {
     row(0, "DHT20 error");
   } else {
-    snprintf(text, sizeof(text), "%.1fC %.0f%% F:%s", app.temperature, app.humidity, app.fan_on ? "ON" : "--");
+    snprintf(text, sizeof(text), "%.1fC %.0f%% F:%s%s", app.temperature, app.humidity, app.fan_on ? "ON" : "--",
+             app.motion ? " P" : "");   // P = PIR thấy có người
     row(0, text);
   }
   snprintf(text, sizeof(text), "%-6.6s %3.0f%% %s", app.ai_label, 100 * app.ai_conf,

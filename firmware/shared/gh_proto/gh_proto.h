@@ -6,9 +6,10 @@
 #include <stdint.h>
 
 #define GH_MAGIC   0x4748   // "GH"
-// v2 (FW-11): GhData thêm interval_ms. Đổi version thì PHẢI nạp lại cả hub lẫn sensor,
+// v2: GhData thêm interval_ms. Đổi version thì PHẢI nạp lại cả hub lẫn sensor,
 // vì gh_header_valid() bỏ mọi gói khác version.
-#define GH_VERSION 2
+// v3: thay trường light bằng motion (PIR).
+#define GH_VERSION 3
 
 enum GhMsgType : uint8_t {
   GH_MSG_HELLO     = 1,  // sensor -> broadcast: tìm hub trên từng kênh Wi-Fi
@@ -40,7 +41,7 @@ struct GhData {
   uint32_t seq;           // tăng dần, hub dùng để tính tỉ lệ mất gói
   float    temperature;   // °C
   float    humidity;      // %RH
-  uint16_t light;         // 0..4095 (ADC thô)
+  uint8_t  motion;        // 1 = PIR thấy chuyển động từ lần gửi thành công trước tới nay
   uint8_t  sensor_ok;     // 1 = DHT20 đọc thành công
   uint8_t  retries;       // số lần gửi lại của gói trước
   uint32_t uptime_s;

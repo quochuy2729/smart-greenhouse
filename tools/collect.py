@@ -1,6 +1,6 @@
 """Thu thập dữ liệu có nhãn từ hub qua cổng Serial (T05).
 
-Hub in mỗi gói nhận được dạng:  CSV,<temperature>,<humidity>,<light>
+Hub in mỗi gói nhận được dạng:  CSV,<temperature>,<humidity>
 Mỗi lần chạy = một "phiên" với một nhãn, lưu thành data/raw/<label>_<thời gian>.csv
 
 Ví dụ (tạo điều kiện thật quanh node cảm biến trong lúc chạy; mỗi nhãn thu ≥ 4 phiên, mỗi phiên ở
@@ -26,16 +26,16 @@ from common import CLASSES, FEATURE_SET, RAW_DIR
 
 
 def parse_line(line):
-    """'CSV,t,h,l' -> (t, h, l) hoặc None nếu không phải dòng dữ liệu. Ném ValueError nếu số hỏng."""
+    """'CSV,t,h' -> (t, h) hoặc None nếu không phải dòng dữ liệu. Ném ValueError nếu số hỏng."""
     if not line.startswith("CSV,"):
         return None
     parts = line.split(",")
-    if len(parts) != 4:
+    if len(parts) != 3:
         raise ValueError(f"sai số cột: {line!r}")
-    t, h, l = (float(p) for p in parts[1:])
-    if not all(math.isfinite(v) for v in (t, h, l)):
+    t, h = (float(p) for p in parts[1:])
+    if not all(math.isfinite(v) for v in (t, h)):
         raise ValueError(f"giá trị không hữu hạn: {line!r}")
-    return t, h, l
+    return t, h
 
 
 def main():
@@ -55,14 +55,18 @@ def main():
     end = start + args.minutes * 60
     skip_until = start + args.skip_first
     n = skipped = bad = 0
-    with serial.Serial(args.port, args.baud, timeout=1) as ser, open(out, "w", newline="", encoding="utf-8") as f:
+    # DTR/RTS = False trước khi mở: mở/đóng cổng USB của ESP32-S3 không làm hub khởi động lại
+    ser = serial.Serial(baudrate=args.baud, timeout=1)
+    ser.port, ser.dtr, ser.rts = args.port, False, False
+    ser.open()
+    with ser, open(out, "w", newline="", encoding="utf-8") as f:
         f.write(f"# port={args.port} baud={args.baud} label={args.label} "
                 f"start={time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime(start))} "
                 f"skip_first={args.skip_first:g}s feature_set={FEATURE_SET}\n")
         if args.note:
             f.write(f"# note: {args.note.replace(chr(10), ' ')}\n")
         w = csv.writer(f)
-        w.writerow(["time", "temperature", "humidity", "light", "label"])
+        w.writerow(["time", "temperature", "humidity", "label"])
         print(f"Ghi vào {out} trong {args.minutes} phút (bỏ {args.skip_first:g} s đầu). Ctrl+C để dừng sớm.")
         try:
             while time.time() < end:
@@ -74,7 +78,7 @@ def main():
                     continue
                 if v is None:
                     continue
-                t, h, l = v
+                t, h = v
                 if t == 0 and h == 0:   # DHT20 lỗi
                     bad += 1
                     continue
@@ -83,10 +87,10 @@ def main():
                     skipped += 1
                     print(f"\rbỏ qua đoạn đầu: còn {skip_until - now:4.0f} s  T={t} H={h}   ", end="", flush=True)
                     continue
-                w.writerow([f"{now:.1f}", t, h, int(l) if l.is_integer() else l, args.label])
+                w.writerow([f"{now:.1f}", t, h, args.label])
                 f.flush()
                 n += 1
-                print(f"\r{n} mẫu  T={t} H={h} L={l}  (hỏng {bad})          ", end="", flush=True)
+                print(f"\r{n} mẫu  T={t} H={h}  (hỏng {bad})          ", end="", flush=True)
         except KeyboardInterrupt:
             pass
     print(f"\nĐã lưu {n} mẫu, bỏ {skipped} mẫu đầu, {bad} dòng hỏng.")
